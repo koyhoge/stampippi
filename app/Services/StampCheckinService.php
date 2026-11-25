@@ -110,33 +110,41 @@ class StampCheckinService
             ];
         }
 
-        return DB::transaction(function () use ($user, $rally, $location, $latitude, $longitude, $accuracy, $distanceMeters, $now) {
-            $participation = RallyParticipation::firstOrCreate(
-                [
-                    'user_id' => $user->id,
-                    'stamp_rally_id' => $rally->id,
-                ],
-                [
-                    'joined_at' => $now,
-                ]
-            );
+        $result = DB::transaction(function () use ($user, $rally, $location, $latitude, $longitude, $accuracy, $distanceMeters, $now) {
+            RallyParticipation::insertOrIgnore([
+                'user_id' => $user->id,
+                'stamp_rally_id' => $rally->id,
+                'joined_at' => $now,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
 
-            $stamp = UserStamp::firstOrCreate(
-                [
-                    'user_id' => $user->id,
-                    'stamp_location_id' => $location->id,
-                ],
-                [
-                    'stamp_rally_id' => $rally->id,
-                    'checkin_lat' => $latitude,
-                    'checkin_lng' => $longitude,
-                    'accuracy_meters' => $accuracy,
-                    'distance_meters' => $distanceMeters,
-                    'stamped_at' => $now,
-                ]
-            );
+            $participation = RallyParticipation::where('user_id', $user->id)
+                ->where('stamp_rally_id', $rally->id)
+                ->firstOrFail();
 
-            if (! $stamp->wasRecentlyCreated) {
+            $clampedAccuracy = $accuracy !== null
+                ? min(999999.99, max(0, round($accuracy, 2)))
+                : null;
+
+            $inserted = UserStamp::insertOrIgnore([
+                'user_id' => $user->id,
+                'stamp_rally_id' => $rally->id,
+                'stamp_location_id' => $location->id,
+                'checkin_lat' => round($latitude, 7),
+                'checkin_lng' => round($longitude, 7),
+                'accuracy_meters' => $clampedAccuracy,
+                'distance_meters' => $distanceMeters,
+                'stamped_at' => $now,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+
+            $stamp = UserStamp::where('user_id', $user->id)
+                ->where('stamp_location_id', $location->id)
+                ->firstOrFail();
+
+            if ($inserted === 0) {
                 return [
                     'success' => true,
                     'status' => 'already_stamped',
@@ -147,8 +155,6 @@ class StampCheckinService
                     'is_rally_completed' => $this->isCompleted($user, $rally),
                 ];
             }
-
-            Cache::forget("rally:{$rally->id}:stamp-counts");
 
             $stampedCount = UserStamp::where('user_id', $user->id)
                 ->where('stamp_rally_id', $rally->id)
@@ -177,6 +183,12 @@ class StampCheckinService
                 'required_count' => $requiredCount,
             ];
         });
+
+        if (($result['status'] ?? null) === 'stamped') {
+            Cache::forget("rally:{$rally->id}:stamp-counts");
+        }
+
+        return $result;
     }
 
     public function isCompleted(User $user, StampRally $rally): bool
