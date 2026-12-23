@@ -13,6 +13,9 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->trustProxies(at: env('TRUSTED_PROXIES', '*'));
         $middleware->append(\App\Http\Middleware\SecurityHeadersMiddleware::class);
+        // Must run before the session starts so the waiting page can be
+        // served without touching the database or the session.
+        $middleware->prependToGroup('web', \App\Http\Middleware\EnsureDatabaseIsAwake::class);
     })
     ->withExceptions(function (Exceptions $exceptions) {
         //

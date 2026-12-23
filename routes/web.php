@@ -6,7 +6,13 @@ use App\Http\Controllers\GroupManageController;
 use App\Http\Controllers\PublicRallyController;
 use App\Http\Controllers\RallyManageController;
 use App\Http\Controllers\SeriesManageController;
+use App\Services\DbWakeService;
 use Illuminate\Support\Facades\Route;
+
+// Database wake-up probe, polled by the waiting page (EnsureDatabaseIsAwake)
+Route::get('/__db-wake', function (DbWakeService $wake) {
+    return response()->json(['ready' => $wake->probe()]);
+})->middleware('throttle:60,1')->name('db.wake');
 
 // Public pages
 Route::get('/', [PublicRallyController::class, 'home'])->name('home');
