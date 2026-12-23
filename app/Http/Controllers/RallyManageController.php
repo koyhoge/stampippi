@@ -58,6 +58,7 @@ class RallyManageController extends Controller
             'seriesList' => $seriesList,
             'presetIcons' => StampLocation::presetIcons(),
             'copyableLocations' => collect(),
+            'reusableStampImages' => collect(),
             'isEdit' => false,
         ]);
     }
@@ -159,12 +160,23 @@ class RallyManageController extends Controller
             ->orderBy('name')
             ->get();
 
+        $reusableStampImages = $rally->locations
+            ->filter(fn (StampLocation $loc) => $loc->hasCustomImage())
+            ->groupBy('stamp_icon_value')
+            ->map(fn ($group) => [
+                'value' => $group->first()->stamp_icon_value,
+                'url' => $group->first()->iconImageUrl(),
+                'names' => $group->pluck('name')->all(),
+            ])
+            ->values();
+
         return view('manage.rallies.form', [
             'rally' => $rally,
             'groups' => $groups,
             'seriesList' => $seriesList,
             'presetIcons' => StampLocation::presetIcons(),
             'copyableLocations' => $copyableLocations,
+            'reusableStampImages' => $reusableStampImages,
             'isEdit' => true,
         ]);
     }
@@ -282,6 +294,7 @@ class RallyManageController extends Controller
             'available_until' => ['nullable', 'date', 'after_or_equal:available_from'],
             'stamp_icon_value' => ['nullable', Rule::in(array_keys(StampLocation::presetIcons()))],
             'stamp_icon_image' => ['nullable', 'file', 'mimes:jpeg,jpg,png,webp,gif,svg', 'max:2048'],
+            'reuse_stamp_image' => ['nullable', 'string', Rule::exists('stamp_locations', 'stamp_icon_value')->where(fn ($q) => $q->where('stamp_rally_id', $rally->id)->where('stamp_icon_type', 'custom'))],
             'stamp_color' => ['required', 'string', 'regex:/^#[0-9a-fA-F]{6}$/'],
             'sort_order' => ['nullable', 'integer'],
         ]);
@@ -291,6 +304,9 @@ class RallyManageController extends Controller
         if ($request->hasFile('stamp_icon_image')) {
             $iconType = 'custom';
             $iconValue = $stampStorage->store($request->file('stamp_icon_image'));
+        } elseif (! empty($validated['reuse_stamp_image'])) {
+            $iconType = 'custom';
+            $iconValue = $validated['reuse_stamp_image'];
         } else {
             $iconType = 'preset';
             $iconValue = $validated['stamp_icon_value'] ?? 'star';
@@ -337,6 +353,7 @@ class RallyManageController extends Controller
             'available_until' => ['nullable', 'date', 'after_or_equal:available_from'],
             'stamp_icon_value' => ['required', Rule::in($allowedIconValues)],
             'stamp_icon_image' => ['nullable', 'file', 'mimes:jpeg,jpg,png,webp,gif,svg', 'max:2048'],
+            'reuse_stamp_image' => ['nullable', 'string', Rule::exists('stamp_locations', 'stamp_icon_value')->where(fn ($q) => $q->where('stamp_rally_id', $rally->id)->where('stamp_icon_type', 'custom'))],
             'stamp_color' => ['required', 'string', 'regex:/^#[0-9a-fA-F]{6}$/'],
             'sort_order' => ['nullable', 'integer'],
         ]);
@@ -353,6 +370,17 @@ class RallyManageController extends Controller
             }
             $iconType = 'custom';
             $iconValue = $stampStorage->store($request->file('stamp_icon_image'));
+        } elseif (! empty($validated['reuse_stamp_image'])) {
+            if (! ($location->stamp_icon_type === 'custom' && $location->stamp_icon_value === $validated['reuse_stamp_image'])) {
+                if (
+                    $location->hasCustomImage()
+                    && ! StampLocation::where('id', '!=', $location->id)->where('stamp_icon_value', $location->stamp_icon_value)->exists()
+                ) {
+                    $stampStorage->delete($location->stamp_icon_value);
+                }
+                $iconType = 'custom';
+                $iconValue = $validated['reuse_stamp_image'];
+            }
         } elseif ($validated['stamp_icon_value'] !== '__custom__') {
             if (
                 $location->hasCustomImage()

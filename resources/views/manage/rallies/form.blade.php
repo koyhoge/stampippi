@@ -455,6 +455,26 @@
                                         <p class="text-[10px] text-slate-500 mt-1" id="venue-image-help">画像をアップロードすると絵文字の代わりにスタンプ画像が使われます（編集時に変更しない場合は空欄）。</p>
                                     </div>
 
+                                    @if (($reusableStampImages ?? collect())->isNotEmpty())
+                                        <div>
+                                            <label class="block text-xs font-bold text-slate-700 mb-1">
+                                                このラリーで使用中の画像から再利用
+                                            </label>
+                                            <div class="flex flex-wrap gap-2">
+                                                @foreach ($reusableStampImages as $image)
+                                                    <button type="button"
+                                                        class="venue-reuse-thumb w-14 h-14 rounded-xl border-2 border-slate-200 overflow-hidden bg-white hover:border-indigo-400 transition"
+                                                        data-value="{{ $image['value'] }}"
+                                                        title="{{ implode('、', $image['names']) }}">
+                                                        <img src="{{ $image['url'] }}" alt="{{ $image['names'][0] ?? '' }}" class="w-full h-full object-contain">
+                                                    </button>
+                                                @endforeach
+                                            </div>
+                                            <input type="hidden" name="reuse_stamp_image" id="venue-reuse-image" value="">
+                                            <p class="text-[10px] text-slate-500 mt-1">クリックで選択（もう一度クリックで解除）。選択した場合は新規アップロード・プリセットより優先されます。画像ファイル自体は共有され、使用中のベニューがなくなるまで削除されません。</p>
+                                        </div>
+                                    @endif
+
                                     <div class="border-t border-slate-200 pt-3">
                                         <label class="block text-xs font-bold text-slate-700 mb-1">
                                             限定開放期間 (24時間表記・空欄=ラリー開催期間中常設)
@@ -556,12 +576,43 @@
     const iconSelect = document.getElementById('venue-icon');
     const customImageOption = document.getElementById('venue-custom-image-option');
     const imageInput = document.getElementById('venue-image');
+    const reuseInput = document.getElementById('venue-reuse-image');
+    const reuseThumbs = document.querySelectorAll('.venue-reuse-thumb');
     const descInput = document.getElementById('venue-description');
     const hashtagInput = document.getElementById('venue-hashtag');
 
     let pickerMap = null;
     let previewMarker = null;
     let previewCircle = null;
+
+    function clearReuseSelection() {
+        if (reuseInput) reuseInput.value = '';
+        reuseThumbs.forEach(t => {
+            t.classList.remove('border-indigo-600', 'ring-2', 'ring-indigo-300');
+            t.classList.add('border-slate-200');
+        });
+    }
+
+    function selectReuseImage(value) {
+        if (!reuseInput) return;
+        if (reuseInput.value === value) {
+            clearReuseSelection();
+            return;
+        }
+        reuseInput.value = value;
+        imageInput.value = '';
+        reuseThumbs.forEach(t => {
+            const on = t.dataset.value === value;
+            t.classList.toggle('border-indigo-600', on);
+            t.classList.toggle('ring-2', on);
+            t.classList.toggle('ring-indigo-300', on);
+            t.classList.toggle('border-slate-200', !on);
+        });
+    }
+
+    reuseThumbs.forEach(t => t.addEventListener('click', () => selectReuseImage(t.dataset.value)));
+    imageInput.addEventListener('change', () => { if (imageInput.value) clearReuseSelection(); });
+    iconSelect.addEventListener('change', () => clearReuseSelection());
 
     function setFlatpickrVal(elementId, val) {
         const el = document.getElementById(elementId);
@@ -623,6 +674,7 @@
         customImageOption.classList.add('hidden');
         iconSelect.value = 'star';
         imageInput.value = '';
+        clearReuseSelection();
         setFlatpickrVal('venue-available-from', '');
         setFlatpickrVal('venue-available-until', '');
         descInput.value = '';
@@ -659,6 +711,10 @@
         }
 
         imageInput.value = '';
+        clearReuseSelection();
+        if (loc.has_custom_image) {
+            selectReuseImage(loc.stamp_icon_value);
+        }
         setFlatpickrVal('venue-available-from', loc.available_from || '');
         setFlatpickrVal('venue-available-until', loc.available_until || '');
         descInput.value = loc.description || '';
