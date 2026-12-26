@@ -78,6 +78,8 @@ Route::middleware('auth')->group(function () {
 
         Route::post('/rallies/{rally:slug}/locations', [RallyManageController::class, 'storeLocation'])->name('rallies.locations.store');
         Route::post('/rallies/{rally:slug}/locations/copy', [RallyManageController::class, 'copyLocation'])->name('rallies.locations.copy');
+        Route::post('/rallies/{rally:slug}/locations/import', [RallyManageController::class, 'importLocations'])->name('rallies.locations.import');
+        Route::get('/rallies/{rally:slug}/locations/import/template', [RallyManageController::class, 'downloadImportTemplate'])->name('rallies.locations.import.template');
         Route::put('/rallies/{rally:slug}/locations/{location}', [RallyManageController::class, 'updateLocation'])->name('rallies.locations.update');
         Route::delete('/rallies/{rally:slug}/locations/{location}', [RallyManageController::class, 'destroyLocation'])->name('rallies.locations.destroy');
     });

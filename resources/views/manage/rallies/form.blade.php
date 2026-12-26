@@ -204,6 +204,50 @@
                 </div>
             </div>
 
+            <!-- CSV bulk import -->
+            <div class="bg-slate-50 rounded-xl border border-slate-200 p-4 sm:p-5 space-y-3">
+                <h3 class="text-sm font-bold text-slate-800">📥 CSVからベニューを一括インポート</h3>
+                <p class="text-xs text-slate-500 leading-relaxed">
+                    1行目に列名を入れたCSVファイルから、ベニューをまとめて登録できます。必須列は
+                    <code class="font-mono bg-white px-1 rounded border border-slate-200">name</code>（館名でも可）、
+                    <code class="font-mono bg-white px-1 rounded border border-slate-200">latitude</code>（緯度）、
+                    <code class="font-mono bg-white px-1 rounded border border-slate-200">longitude</code>（経度）で、
+                    任意列として radius_meters（半径）、description（説明）、hashtag、available_from、available_until、stamp_icon_value（プリセット名）、stamp_color、sort_order が使えます。
+                    文字コードは UTF-8 / Shift_JIS に対応。同名のベニューが既にある行はスキップされます（最大1000行）。
+                    <a href="{{ route('my.rallies.locations.import.template', $rally) }}" class="text-indigo-600 font-semibold hover:underline">サンプルCSVをダウンロード</a>
+                </p>
+
+                @if (session('import_errors'))
+                    <div class="bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-xl px-4 py-3 space-y-1">
+                        <p class="font-bold">スキップされた行があります:</p>
+                        <ul class="list-disc list-inside space-y-0.5">
+                            @foreach (session('import_errors') as $importError)
+                                <li>{{ $importError }}</li>
+                            @endforeach
+                        </ul>
+                    </div>
+                @endif
+
+                <form method="POST" action="{{ route('my.rallies.locations.import', $rally) }}" enctype="multipart/form-data" class="flex flex-col lg:flex-row lg:items-end gap-3">
+                    @csrf
+                    <div class="flex-1">
+                        <label for="csv-file" class="block text-xs font-bold text-slate-600 mb-1">CSVファイル <span class="text-rose-500">*</span></label>
+                        <input type="file" id="csv-file" name="csv_file" accept=".csv,text/csv,text/plain" required class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-indigo-600 file:text-white hover:file:bg-indigo-700 cursor-pointer">
+                    </div>
+                    <div>
+                        <label for="csv-default-radius" class="block text-xs font-bold text-slate-600 mb-1">既定の半径 (m)</label>
+                        <input type="number" id="csv-default-radius" name="default_radius_meters" value="100" min="10" max="10000" class="w-28 rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                    </div>
+                    <div>
+                        <label for="csv-default-color" class="block text-xs font-bold text-slate-600 mb-1">既定のスタンプ色</label>
+                        <input type="color" id="csv-default-color" name="default_stamp_color" value="#6366F1" class="w-14 h-9 rounded-lg border border-slate-300 cursor-pointer p-0.5 bg-white">
+                    </div>
+                    <button type="submit" class="inline-flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-900 text-white text-xs sm:text-sm font-bold px-4 py-2.5 rounded-xl shadow-sm transition">
+                        インポートする
+                    </button>
+                </form>
+            </div>
+
             @if ($rally->locations->isEmpty())
                 <div class="text-center py-10 bg-slate-50 rounded-xl border border-dashed border-slate-200">
                     <p class="text-3xl mb-2">📍</p>

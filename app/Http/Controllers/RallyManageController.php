@@ -11,9 +11,12 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class RallyManageController extends Controller
 {
@@ -329,6 +332,185 @@ class RallyManageController extends Controller
 
         return redirect()->route('my.rallies.edit', $rally)
             ->with('status', "スタンプロケーション（ベニュー）「{$validated['name']}」を追加しました！");
+    }
+
+    public function importLocations(Request $request, StampRally $rally): RedirectResponse
+    {
+        abort_unless($request->user()->canManageRally($rally), 403, 'このスタンプラリーにベニューをインポートする権限がありません。');
+
+        $validated = $request->validate([
+            'csv_file' => ['required', 'file', 'max:5120'],
+            'default_radius_meters' => ['nullable', 'integer', 'min:10', 'max:10000'],
+            'default_stamp_color' => ['nullable', 'string', 'regex:/^#[0-9a-fA-F]{6}$/'],
+        ]);
+
+        $defaultRadius = $validated['default_radius_meters'] ?? 100;
+        $defaultColor = $validated['default_stamp_color'] ?? '#6366F1';
+
+        $contents = file_get_contents($request->file('csv_file')->getRealPath());
+        if ($contents === false) {
+            return redirect()->route('my.rallies.edit', $rally)
+                ->withErrors(['csv_file' => 'CSVファイルを読み取れませんでした。']);
+        }
+
+        // Accept UTF-8 (with or without BOM) and Shift_JIS, the default encoding
+        // of CSV files saved by Excel in Japanese environments.
+        if (! mb_check_encoding($contents, 'UTF-8')) {
+            $contents = mb_convert_encoding($contents, 'UTF-8', 'SJIS-win');
+        }
+        $contents = preg_replace('/^\xEF\xBB\xBF/', '', $contents);
+
+        $stream = fopen('php://temp', 'r+');
+        fwrite($stream, $contents);
+        rewind($stream);
+
+        // Map accepted header labels (English or Japanese) to field names.
+        $aliases = [
+            'name' => 'name', '館名' => 'name', '名称' => 'name', 'ベニュー名' => 'name',
+            'latitude' => 'latitude', '緯度' => 'latitude',
+            'longitude' => 'longitude', '経度' => 'longitude',
+            'radius_meters' => 'radius_meters', '半径' => 'radius_meters', '半径(m)' => 'radius_meters', '半径（m）' => 'radius_meters',
+            'description' => 'description', '説明' => 'description',
+            'hashtag' => 'hashtag', 'ハッシュタグ' => 'hashtag',
+            'available_from' => 'available_from', '開始日時' => 'available_from',
+            'available_until' => 'available_until', '終了日時' => 'available_until',
+            'stamp_icon_value' => 'stamp_icon_value', 'アイコン' => 'stamp_icon_value',
+            'stamp_color' => 'stamp_color', '色' => 'stamp_color',
+            'sort_order' => 'sort_order', '並び順' => 'sort_order',
+        ];
+
+        $header = fgetcsv($stream);
+        if ($header === false) {
+            fclose($stream);
+
+            return redirect()->route('my.rallies.edit', $rally)
+                ->withErrors(['csv_file' => 'CSVファイルが空です。']);
+        }
+
+        $columns = [];
+        foreach ($header as $index => $label) {
+            $label = trim((string) $label);
+            $key = $aliases[$label] ?? $aliases[mb_strtolower($label)] ?? null;
+            if ($key !== null) {
+                $columns[$index] = $key;
+            }
+        }
+
+        foreach (['name' => 'name（館名）', 'latitude' => 'latitude（緯度）', 'longitude' => 'longitude（経度）'] as $required => $label) {
+            if (! in_array($required, $columns, true)) {
+                fclose($stream);
+
+                return redirect()->route('my.rallies.edit', $rally)
+                    ->withErrors(['csv_file' => "CSVに必須列「{$label}」がありません。1行目に列名を入れてください。"]);
+            }
+        }
+
+        $presetKeys = array_keys(StampLocation::presetIcons());
+        $seenNames = $rally->locations()->pluck('name')->map(fn ($n) => trim($n))->all();
+        $nextOrder = ($rally->locations()->max('sort_order') ?? 0) + 1;
+
+        $toCreate = [];
+        $errors = [];
+        $lineNo = 1;
+
+        while (($row = fgetcsv($stream)) !== false) {
+            $lineNo++;
+
+            // Skip completely empty lines.
+            if (count(array_filter($row, fn ($v) => trim((string) $v) !== '')) === 0) {
+                continue;
+            }
+
+            if (count($toCreate) + count($errors) >= 1000) {
+                $errors[] = 'データ行が上限の1000行を超えたため、残りの行は読み込まれませんでした。';
+                break;
+            }
+
+            $data = [];
+            foreach ($columns as $index => $key) {
+                $value = isset($row[$index]) ? trim((string) $row[$index]) : null;
+                $data[$key] = ($value === '') ? null : $value;
+            }
+
+            $validator = Validator::make($data, [
+                'name' => ['required', 'string', 'max:120'],
+                'latitude' => ['required', 'numeric', 'between:-90,90'],
+                'longitude' => ['required', 'numeric', 'between:-180,180'],
+                'radius_meters' => ['nullable', 'integer', 'min:10', 'max:10000'],
+                'description' => ['nullable', 'string', 'max:1000'],
+                'hashtag' => ['nullable', 'string', 'max:100'],
+                'available_from' => ['nullable', 'date'],
+                'available_until' => ['nullable', 'date', 'after_or_equal:available_from'],
+                'stamp_icon_value' => ['nullable', Rule::in($presetKeys)],
+                'stamp_color' => ['nullable', 'string', 'regex:/^#[0-9a-fA-F]{6}$/'],
+                'sort_order' => ['nullable', 'integer'],
+            ]);
+
+            if ($validator->fails()) {
+                $errors[] = "{$lineNo}行目: " . implode(' ', $validator->errors()->all());
+                continue;
+            }
+
+            $v = $validator->validated();
+
+            // Skip venues whose name already exists in this rally (or earlier in the CSV).
+            if (in_array($v['name'], $seenNames, true)) {
+                $errors[] = "{$lineNo}行目: 同名のベニュー「{$v['name']}」が既にあるためスキップしました。";
+                continue;
+            }
+            $seenNames[] = $v['name'];
+
+            $toCreate[] = [
+                'name' => $v['name'],
+                'description' => $v['description'] ?? null,
+                'hashtag' => ($v['hashtag'] ?? null) ?: null,
+                'latitude' => round((float) $v['latitude'], 6),
+                'longitude' => round((float) $v['longitude'], 6),
+                'radius_meters' => $v['radius_meters'] ?? $defaultRadius,
+                'available_from' => ($v['available_from'] ?? null) ?: null,
+                'available_until' => ($v['available_until'] ?? null) ?: null,
+                'stamp_icon_type' => 'preset',
+                'stamp_icon_value' => $v['stamp_icon_value'] ?? 'star',
+                'stamp_color' => $v['stamp_color'] ?? $defaultColor,
+                'sort_order' => $v['sort_order'] ?? $nextOrder++,
+            ];
+            if (isset($v['sort_order'])) {
+                $nextOrder = max($nextOrder, (int) $v['sort_order'] + 1);
+            }
+        }
+        fclose($stream);
+
+        DB::transaction(function () use ($rally, $toCreate) {
+            foreach ($toCreate as $attributes) {
+                $rally->locations()->create($attributes);
+            }
+        });
+
+        $status = count($toCreate) . '件のベニューをインポートしました。';
+        if ($errors !== []) {
+            $status .= ' ' . count($errors) . '件の行をスキップしました。';
+        }
+
+        return redirect()->route('my.rallies.edit', $rally)
+            ->with('status', $status)
+            ->with('import_errors', $errors);
+    }
+
+    public function downloadImportTemplate(Request $request, StampRally $rally): StreamedResponse
+    {
+        abort_unless($request->user()->canManageRally($rally), 403, 'このスタンプラリーを編集する権限がありません。');
+
+        $csv = implode("\n", [
+            'name,latitude,longitude,radius_meters,description,hashtag,available_from,available_until,stamp_icon_value,stamp_color,sort_order',
+            'サンプル会場A,35.681236,139.767125,100,駅前の広場です,#sample,,,star,#6366F1,1',
+            'サンプル会場B,35.689500,139.691700,150,,,,,conference,#E11D48,2',
+            '',
+        ]);
+
+        return response()->streamDownload(function () use ($csv) {
+            // Prepend a UTF-8 BOM so Excel opens the file without garbling Japanese text.
+            echo "\xEF\xBB\xBF" . $csv;
+        }, 'venue-import-template.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
     public function updateLocation(
