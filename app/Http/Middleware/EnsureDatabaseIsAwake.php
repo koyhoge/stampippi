@@ -22,6 +22,13 @@ class EnsureDatabaseIsAwake
      */
     public function handle(Request $request, Closure $next): Response
     {
+        // Requests that ServeGuestSnapshot has already determined do
+        // not need the database (definite guests on DB-free paths) skip
+        // the probe entirely, so guest traffic cannot wake the cluster.
+        if ($request->attributes->get(ServeGuestSnapshot::DB_FREE_ATTRIBUTE)) {
+            return $next($request);
+        }
+
         // Only intercept plain page navigations. Form posts (check-in),
         // JSON/AJAX calls, the wake endpoint and the health check pass
         // through untouched.
