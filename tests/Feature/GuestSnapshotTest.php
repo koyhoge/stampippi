@@ -111,13 +111,22 @@ class GuestSnapshotTest extends TestCase
 
         // HTTP level: the request bypasses the guest snapshot and
         // reaches the personalized flow (home redirects members to
-        // their dashboard).
+        // their dashboard). The cookie is sent exactly as a browser
+        // would present it: the session id encrypted by the
+        // EncryptCookies middleware, with no further processing by
+        // the test client.
         $this->seedSnapshot('/', '<html><body>GUEST-SNAPSHOT</body></html>');
 
-        $response = $this->withCookie(config('session.cookie'), $sessionId)->get('/');
+        $response = $this->withUnencryptedCookie(
+            config('session.cookie'),
+            app('encrypter')->encrypt($sessionId, false)
+        )->get('/');
 
-        $response->assertRedirect(route('dashboard'));
+        // Header first: if this fails, the snapshot was wrongly
+        // served; if only the redirect fails, the session itself was
+        // not picked up by the auth guard downstream.
         $response->assertHeaderMissing('X-Guest-Snapshot');
+        $response->assertRedirect(route('dashboard'));
     }
 
     public function test_guest_render_is_captured_and_then_served_as_snapshot(): void

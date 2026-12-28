@@ -54,6 +54,15 @@ class LoginSessionDetector
             return self::UNKNOWN;
         }
 
+        if (preg_match('/^s:\d+:"(.*)";$/s', $sessionId, $matches)) {
+            // Some clients encrypt cookie values with serialization
+            // enabled; the decrypted value is then a serialized string
+            // wrapping the real session id. A genuine session id is a
+            // random token and never has this shape, so unwrapping is
+            // safe.
+            $sessionId = $matches[1];
+        }
+
         try {
             $payload = app('session')->driver()->getHandler()->read($sessionId);
         } catch (Throwable) {
