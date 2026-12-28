@@ -96,6 +96,14 @@ class GuestSnapshotTest extends TestCase
 
     public function test_request_with_a_login_session_is_treated_as_logged_in(): void
     {
+        // The detector reads the raw session payload from the session
+        // handler, the way production (redis) serves it. The array
+        // driver used by the rest of the suite keeps session data in
+        // the in-memory store only and never writes it to its
+        // handler, so this test switches to a persistent driver to
+        // exercise the same path production takes.
+        config(['session.driver' => 'file', 'session.default' => 'file']);
+
         $user = $this->makeUser('snapshot_member');
         $sessionId = $this->fabricateLoginSession($user);
 
