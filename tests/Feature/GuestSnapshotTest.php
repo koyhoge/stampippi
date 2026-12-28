@@ -109,8 +109,10 @@ class GuestSnapshotTest extends TestCase
 
         // Detector level: the login key is found through the encrypted
         // session cookie, without starting the session or using the DB.
+        // The cookie value uses the framework's real format,
+        // "<hash>|<session id>".
         $request = Request::create('/', 'GET', [], [
-            config('session.cookie') => app('encrypter')->encrypt($sessionId, false),
+            config('session.cookie') => app('encrypter')->encrypt('hashprefix|'.$sessionId, false),
         ]);
         $this->assertSame(
             LoginSessionDetector::LOGGED_IN,

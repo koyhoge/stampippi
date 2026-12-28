@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Throwable;
 
 class LoginSessionDetector
@@ -61,6 +62,14 @@ class LoginSessionDetector
             // random token and never has this shape, so unwrapping is
             // safe.
             $sessionId = $matches[1];
+        }
+
+        if (str_contains($sessionId, '|')) {
+            // The decrypted cookie value is "<hash>|<session id>":
+            // the framework prefixes the session id with a hash
+            // segment, while the session store is keyed by the id
+            // alone (the trailing segment).
+            $sessionId = Str::afterLast($sessionId, '|');
         }
 
         try {
