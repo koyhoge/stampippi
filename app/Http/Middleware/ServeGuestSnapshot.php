@@ -54,17 +54,6 @@ class ServeGuestSnapshot
             return $this->respond($request, $this->junkResponse());
         }
 
-        if (config('app.dev_tools')) {
-            // Dev tools mode (GPS simulator, one-click login) is a
-            // development setup where the operator expects the live
-            // database, and page rendering depends on that mode.
-            // Snapshots are a production optimization, so stay out of
-            // the way entirely; otherwise a page rendered with dev
-            // tools on would be captured and later served in contexts
-            // where they are off.
-            return $next($request);
-        }
-
         if (
             ! $request->isMethod('GET')
             || $request->expectsJson()

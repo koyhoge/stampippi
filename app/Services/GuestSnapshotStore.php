@@ -21,7 +21,13 @@ class GuestSnapshotStore
         // Keyed by path only. The public pages do not vary their guest
         // rendering by query string, and ignoring it keeps hit rates up
         // when crawlers attach tracking parameters.
-        return self::KEY_PREFIX.sha1($request->path());
+        //
+        // The dev tools flag is part of the key because it changes how
+        // pages render (GPS simulator, one-click login): a snapshot is
+        // only valid for the same rendering context that produced it.
+        $context = config('app.dev_tools') ? 'devtools' : 'plain';
+
+        return self::KEY_PREFIX.sha1($request->path().'|'.$context);
     }
 
     public function get(string $key): ?string

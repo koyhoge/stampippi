@@ -109,17 +109,24 @@ class GuestSnapshotTest extends TestCase
             app(LoginSessionDetector::class)->classify($request)
         );
 
-        // HTTP level: the request bypasses the guest snapshot and
-        // reaches the personalized flow (home redirects members to
-        // their dashboard). The cookie is sent exactly as a browser
-        // would present it: the session id encrypted by the
-        // EncryptCookies middleware, with no further processing by
-        // the test client.
+        // HTTP level: log in for real through the dev login endpoint
+        // (dev tools are enabled in the testing environment) and
+        // present the session cookie from its response on the next
+        // request, exactly as a browser would. The request must
+        // bypass the guest snapshot and reach the personalized flow
+        // (home redirects members to their dashboard).
+        $loginResponse = $this->post('/dev-login', ['user_id' => $user->id]);
+        $loginResponse->assertRedirect(route('dashboard'));
+
+        $sessionCookie = collect($loginResponse->headers->getCookies())
+            ->first(fn ($cookie) => $cookie->getName() === config('session.cookie'));
+        $this->assertNotNull($sessionCookie, 'Dev login did not set a session cookie.');
+
         $this->seedSnapshot('/', '<html><body>GUEST-SNAPSHOT</body></html>');
 
         $response = $this->withUnencryptedCookie(
             config('session.cookie'),
-            app('encrypter')->encrypt($sessionId, false)
+            $sessionCookie->getValue()
         )->get('/');
 
         // Header first: if this fails, the snapshot was wrongly
