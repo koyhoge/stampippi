@@ -42,8 +42,12 @@ class EnsureDatabaseIsAwake
         }
 
         if ($this->wake->flagPresent()) {
-            $this->wake->markAwake();
-
+            // Pass through, but do NOT extend the flag here. The flag
+            // must expire one TTL after the last successful probe.
+            // Refreshing it on unverified traffic lets requests that
+            // never touch the database keep it alive while the cluster
+            // pauses, and the first real query after that hangs on the
+            // paused cluster instead of getting the waiting page.
             return $next($request);
         }
 

@@ -9,8 +9,9 @@ use Throwable;
 class DbWakeService
 {
     // Cache key/TTL for the "database is awake" flag. The TTL is kept
-    // shorter than the Aurora auto-pause idle period (about 5 minutes),
-    // and the gate middleware refreshes it while traffic is flowing.
+    // shorter than the Aurora auto-pause idle period (about 5 minutes).
+    // Only a successful probe sets the flag, so it always expires
+    // within one TTL of the last verified wake-up.
     private const FLAG_KEY = 'db:awake';
 
     private const FLAG_TTL_SECONDS = 240;
