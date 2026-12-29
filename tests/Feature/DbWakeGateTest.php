@@ -2,17 +2,43 @@
 
 namespace Tests\Feature;
 
+use App\Models\StampRally;
+use App\Models\User;
 use App\Services\DbWakeService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class DbWakeGateTest extends TestCase
 {
+    use RefreshDatabase;
+
     // The public participants endpoint is a gated path that even a
     // guest reaches the wake-up gate through (ServeGuestSnapshot lets
-    // it through on purpose), so it exercises the gate without any
-    // login fixtures. An unknown rally slug answers 404 once the
-    // request is past the gate.
-    private const GATED_PATH = '/rallies/no-such-rally/participants';
+    // it through on purpose), so it exercises the gate end to end.
+    private string $gatedPath;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $creator = User::create([
+            'handle' => 'gate_creator',
+            'name' => 'Gate Creator',
+            'email' => 'gate-creator@example.com',
+            'password' => 'password',
+        ]);
+
+        $rally = StampRally::create([
+            'creator_id' => $creator->id,
+            'title' => 'Gate Check Rally',
+            'slug' => 'gate-check-rally',
+            'completion_condition' => 'count',
+            'required_locations_count' => 1,
+            'visibility' => 'public',
+        ]);
+
+        $this->gatedPath = '/rallies/'.$rally->slug.'/participants';
+    }
 
     public function test_flag_present_passes_without_extending_the_flag(): void
     {
@@ -27,7 +53,7 @@ class DbWakeGateTest extends TestCase
             $mock->shouldNotReceive('probe');
         });
 
-        $this->get(self::GATED_PATH)->assertNotFound();
+        $this->get($this->gatedPath)->assertOk();
     }
 
     public function test_flag_absent_and_probe_failing_serves_the_waiting_page(): void
@@ -37,7 +63,7 @@ class DbWakeGateTest extends TestCase
             $mock->shouldReceive('probe')->andReturn(false);
         });
 
-        $response = $this->get(self::GATED_PATH);
+        $response = $this->get($this->gatedPath);
 
         $response->assertStatus(503);
         $response->assertSee('データベースを起動中です', false);
@@ -50,6 +76,6 @@ class DbWakeGateTest extends TestCase
             $mock->shouldReceive('probe')->andReturn(true);
         });
 
-        $this->get(self::GATED_PATH)->assertNotFound();
+        $this->get($this->gatedPath)->assertOk();
     }
 }
